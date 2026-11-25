@@ -923,9 +923,12 @@ namespace Microsoft.Coyote
         /// </summary>
         /// <param name="delay">The timeout delay during testing, which by default is 10.</param>
         /// <remarks>
-        /// Increase the value to decrease the probability. This value is not a unit of time.
+        /// Increase the value to decrease the probability. This value is not a unit of time. It applies
+        /// to the mock timers that actors use during interleaving testing, each of which fires with a
+        /// probability of at most 1/delay on each opportunity. It is ignored under fuzzing, where actors
+        /// use real timers, and it has no effect on task delays and timers, whose deadlines run on the
+        /// virtual clock during interleaving testing.
         /// </remarks>
-        [Obsolete("Exact interleaving virtual time ignores this setting; it remains active for fuzzing compatibility.", false)]
         public Configuration WithTimeoutDelay(uint delay)
         {
             this.TimeoutDelay = delay;
