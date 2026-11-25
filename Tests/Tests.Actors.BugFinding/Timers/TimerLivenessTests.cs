@@ -3,6 +3,7 @@
 
 using System;
 using Microsoft.Coyote.Actors.Timers;
+using Microsoft.Coyote.Logging;
 using Microsoft.Coyote.Specifications;
 using Xunit;
 using Xunit.Abstractions;
@@ -63,8 +64,10 @@ namespace Microsoft.Coyote.Actors.BugFinding.Tests
                 r.RegisterMonitor<LivenessMonitor>();
                 r.CreateActor(typeof(Client));
             },
-            configuration: this.GetConfiguration().WithMaxSchedulingSteps(300).WithTestingIterations(1000).
-                WithLivenessTemperatureThreshold(150).WithTimeoutDelay(1));
+            // Info rather than the default Debug: a passing run logs every one of its 1000 iterations into a single test
+            // output, the shape that made the test platform abort a run on an oversized message.
+            configuration: this.GetConfiguration().WithVerbosityEnabled(VerbosityLevel.Info).WithMaxSchedulingSteps(300).
+                WithTestingIterations(1000).WithLivenessTemperatureThreshold(150).WithTimeoutDelay(1));
         }
     }
 }

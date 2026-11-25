@@ -5,6 +5,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Coyote.Logging;
 using Microsoft.Coyote.Runtime;
 using Microsoft.Coyote.Specifications;
 using Microsoft.Coyote.SystematicTesting;
@@ -382,6 +383,14 @@ namespace Microsoft.Coyote.BugFinding.Tests
             // stay explorable, but if it could keep winning - each tick re-arming the next deadline - an unfair
             // strategy starved every other operation until the step bound, and the iteration ended silently without
             // the test body ever completing. Every iteration here must complete, and none may hit the bound.
+            // Measured 2026-11-25 with the optional-advance guard of 978deb5e disabled, over 200 seeds (COYOTE_TEST_SEED
+            // 1..200): 187 runs hit the step bound, first at iteration min 3, median 10, p95 46, p99 72, max 82 (the
+            // derived seed 4110162043: 126); 13 runs never hit it within 5000. Every detecting run hit it exactly once,
+            // and a seed that missed at 5000 was caught at iteration 15 of a 50000-iteration run, so a miss is not
+            // cured by more iterations. Runs of one seed are not reproducible here (seed 8 at 5000 found it at 12, then
+            // not at all), so the derived seed is not a pin and detection is about 94% per run at any count from a few
+            // hundred up. No count catches the regression in every run, so 5000 is kept rather than cut to the observed
+            // detection window: cutting is only justified once detection is reliable.
             const int iterations = 5000;
             int completed = 0;
             TestReport report = this.RunSystematicTest(async () =>
@@ -425,7 +434,12 @@ namespace Microsoft.Coyote.BugFinding.Tests
 
                 Interlocked.Increment(ref completed);
             },
+            // The debug log of the default configuration is about 80 KB per iteration here. Over 5000 iterations that is
+            // one test output of some 400 MB (extrapolated from a 50-iteration run), which the test platform cannot
+            // transfer: it aborted the whole run with an arithmetic overflow while parsing the message. Iteration
+            // progress and any bug report stay at Info.
             this.GetConfiguration()
+                .WithVerbosityEnabled(VerbosityLevel.Info)
                 .WithTestingIterations(iterations)
                 .WithQLearningStrategy()
                 .WithPartiallyControlledConcurrencyAllowed(false)
