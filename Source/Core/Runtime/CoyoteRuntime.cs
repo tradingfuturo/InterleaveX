@@ -251,6 +251,17 @@ namespace Microsoft.Coyote.Runtime
         internal Action ContinuationAdmissionCallback;
 
         /// <summary>
+        /// Test-only callback invoked on the thread of an operation when it starts executing, before it
+        /// reports that start to <see cref="WaitOperationsStart"/>.
+        /// </summary>
+        /// <remarks>
+        /// This is null during normal execution. It is instance-scoped so a test cannot affect a
+        /// different runtime. It lets a test hold an operation that has been dispatched but has not yet
+        /// started, which is where the runtime can detach and interrupt it before it ever reports its start.
+        /// </remarks>
+        internal Action<ControlledOperation> OperationStartingCallback;
+
+        /// <summary>
         /// Test-only callback invoked immediately after a virtual timer deadline is published.
         /// </summary>
         /// <remarks>
@@ -1820,7 +1831,10 @@ namespace Microsoft.Coyote.Runtime
                 while (this.PendingStartOperationMap.Count > 0)
                 {
                     var pendingOp = this.PendingStartOperationMap.First();
-                    while (pendingOp.Key.Status is OperationStatus.None)
+
+                    // Once the execution has ended the operation can no longer report its start, and
+                    // Detach and Dispose release this wait, so it must not be entered again.
+                    while (pendingOp.Key.Status is OperationStatus.None && !this.HasExecutionEnded)
                     {
                         this.LogWriter.LogDebug("[coyote::debug] Sleeping thread '{0}' until operation {1} starts.",
                             Thread.CurrentThread.ManagedThreadId, pendingOp.Key.DebugInfo);
@@ -1854,6 +1868,8 @@ namespace Microsoft.Coyote.Runtime
         /// </remarks>
         internal void OnStarted(ControlledOperation op)
         {
+            this.OperationStartingCallback?.Invoke(op);
+
             // Configures the execution context of the current thread with data
             // related to the runtime and the operation executed by this thread.
             this.SetCurrentExecutionContext(op);
@@ -3996,6 +4012,17 @@ namespace Microsoft.Coyote.Runtime
                     }
                 }
 
+                // Release every thread waiting for one of those operations to start. Only the operation
+                // itself reports its start, and one interrupted above before doing so never will. A
+                // controlled waiter whose operation is still running is interrupted anyway, but one whose
+                // operation already completed, or a thread this runtime does not control, such as a
+                // thread-pool thread whose post created the operation, would wait for good.
+                // The operation is now completed, so a released waiter stops waiting for it.
+                foreach (var handler in this.PendingStartOperationMap.Values)
+                {
+                    handler.Set();
+                }
+
                 // Nothing is schedulable once the execution has detached. This must iterate the
                 // operation map above rather than the schedulable operations, because an operation
                 // that completed without being swept yet still needs its thread interrupted.
@@ -4045,6 +4072,9 @@ namespace Microsoft.Coyote.Runtime
 
                     foreach (var handler in this.PendingStartOperationMap.Values)
                     {
+                        // Disposing a handler does not wake a thread waiting on it, so release it first,
+                        // for a runtime disposed before anything detached it.
+                        handler.Set();
                         handler.Dispose();
                     }
 
