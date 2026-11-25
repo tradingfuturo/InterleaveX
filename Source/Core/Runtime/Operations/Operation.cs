@@ -35,8 +35,11 @@ namespace Microsoft.Coyote.Runtime
 
         /// <summary>
         /// Creates a new controlled operation and returns its unique id, or null
-        /// if the test engine is detached.
+        /// if the current runtime does not control execution.
         /// </summary>
+        /// <exception cref="System.Threading.ThreadInterruptedException">
+        /// The test iteration that owns the current runtime has already ended.
+        /// </exception>
         public static ulong? CreateNext()
         {
             var runtime = CoyoteRuntime.Current;
@@ -51,8 +54,11 @@ namespace Microsoft.Coyote.Runtime
 
         /// <summary>
         /// Creates a new controlled operation from the specified builder and returns its
-        /// unique id, or null if the test engine is detached.
+        /// unique id, or null if the current runtime does not control execution.
         /// </summary>
+        /// <exception cref="System.Threading.ThreadInterruptedException">
+        /// The test iteration that owns the current runtime has already ended.
+        /// </exception>
         public static ulong? CreateFrom(IOperationBuilder builder)
         {
             var runtime = CoyoteRuntime.Current;

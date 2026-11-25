@@ -36,6 +36,12 @@ namespace Microsoft.Coyote.Runtime
         /// <summary>
         /// The execution terminated because a bug was found.
         /// </summary>
-        BugFound
+        BugFound,
+
+        /// <summary>
+        /// The runtime was disposed before its execution terminated for any of the reasons above, for
+        /// example because the test failed to start.
+        /// </summary>
+        Disposed
     }
 }

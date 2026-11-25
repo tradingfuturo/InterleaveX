@@ -1,0 +1,42 @@
+// Copyright (c) 2026 pipflow.com <https://pipflow.com>
+//
+// This file is part of InterleaveX and is licensed under the GNU General
+// Public License v3.0 or later. See LICENSE-GPL for the full text.
+
+using System.Threading;
+using Microsoft.Coyote.Runtime;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Microsoft.Coyote.Actors.Tests
+{
+    /// <summary>
+    /// Tests that an actor created after its iteration has ended is refused like any other late work,
+    /// rather than having its operation constructed against a disposed runtime.
+    /// </summary>
+    public class LateActorCreationTests : BaseActorTest
+    {
+        public LateActorCreationTests(ITestOutputHelper output)
+            : base(output)
+        {
+        }
+
+        private protected override SchedulingPolicy SchedulingPolicy => SchedulingPolicy.Interleaving;
+
+        private class A : Actor
+        {
+        }
+
+        [Fact(Timeout = 10000)]
+        public void TestActorCreatedAfterRuntimeDisposalIsRefused()
+        {
+            IActorRuntime captured = null;
+            this.Test(runtime => captured = runtime, this.GetConfiguration().WithTestingIterations(1));
+
+            // The engine has detached and disposed the runtime of the only iteration. This thread is
+            // not controlled by it, like a thread-pool thread that creates an actor late.
+            Assert.NotNull(captured);
+            Assert.Throws<ThreadInterruptedException>(() => captured.CreateActor(typeof(A)));
+        }
+    }
+}

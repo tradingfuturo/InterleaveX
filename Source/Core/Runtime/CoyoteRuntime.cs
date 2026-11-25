@@ -239,6 +239,18 @@ namespace Microsoft.Coyote.Runtime
         internal Action<ControlledOperation> VirtualTimerAdmissionCallback;
 
         /// <summary>
+        /// Test-only callback invoked when a continuation enters <see cref="Schedule(Action, OperationGroup, Action, Action)"/>,
+        /// before the runtime lock is taken to admit it.
+        /// </summary>
+        /// <remarks>
+        /// This is null during normal execution. It is instance-scoped so a test cannot affect a
+        /// different runtime. It lets a test hold a continuation posted from an uncontrolled thread in the
+        /// window between reading this runtime and admitting the continuation, which is where such a post
+        /// races the end of the iteration and the disposal of this runtime.
+        /// </remarks>
+        internal Action ContinuationAdmissionCallback;
+
+        /// <summary>
         /// Test-only callback invoked immediately after a virtual timer deadline is published.
         /// </summary>
         /// <remarks>
@@ -389,7 +401,7 @@ namespace Microsoft.Coyote.Runtime
 
         /// <summary>
         /// True if this runtime has stopped executing the current test iteration, which happens once
-        /// it detaches.
+        /// it detaches, or once it is disposed if that comes first.
         /// </summary>
         /// <remarks>
         /// Reading this without holding the runtime lock is safe, because the status only ever moves
@@ -608,8 +620,14 @@ namespace Microsoft.Coyote.Runtime
             ControlledOperation op;
             if (task.AsyncState is ControlledOperation existingOp)
             {
-                op = existingOp;
-                this.TryResetOperation(op);
+                using (SynchronizedSection.Enter(this.RuntimeLock))
+                {
+                    // Resetting the operation would make it schedulable again in a runtime that has
+                    // stopped, so the end of the execution must be decided before that.
+                    this.ThrowIfExecutionHasEnded();
+                    op = existingOp;
+                    this.TryResetOperation(op);
+                }
             }
             else
             {
@@ -635,6 +653,7 @@ namespace Microsoft.Coyote.Runtime
         /// </summary>
         internal void Schedule(Action continuation, OperationGroup group = null, Action preCondition = null, Action postCondition = null)
         {
+            this.ContinuationAdmissionCallback?.Invoke();
             ControlledOperation op = this.CreateControlledOperation(group: group ?? ExecutingOperation?.Group);
 
             // The thread executing this continuation is never observed by the program under test, so it
@@ -1382,6 +1401,8 @@ namespace Microsoft.Coyote.Runtime
         {
             using (SynchronizedSection.Enter(this.RuntimeLock))
             {
+                this.ThrowIfExecutionHasEnded();
+
                 // Create a new controlled operation using the next available operation id.
                 ulong operationId = this.GetNextOperationId();
                 var op = new ControlledOperation(operationId, $"Op({operationId})", group, this);
@@ -1401,6 +1422,8 @@ namespace Microsoft.Coyote.Runtime
         {
             using (SynchronizedSection.Enter(this.RuntimeLock))
             {
+                this.ThrowIfExecutionHasEnded();
+
                 // Create a new controlled operation using the next available operation id.
                 ulong operationId = this.GetNextOperationId();
                 var op = new UserDefinedOperation(this, builder, operationId);
@@ -1410,6 +1433,40 @@ namespace Microsoft.Coyote.Runtime
                 }
 
                 return op;
+            }
+        }
+
+        /// <summary>
+        /// Refuses new work once the execution has ended, by throwing the same <see cref="ThreadInterruptedException"/>
+        /// that <see cref="RunOnControlledThread"/> and <see cref="CreateControlledThread"/> raise in that case.
+        /// </summary>
+        /// <remarks>
+        /// It is assumed that this method runs in the scope of a <see cref="SynchronizedSection"/>, which is
+        /// what makes the check decisive: <see cref="Detach"/> and <see cref="Dispose(bool)"/> both end the
+        /// execution under the same lock, and disposal clears the operation map that a new operation needs
+        /// in order to find its parent.
+        /// <para>
+        /// This can only fire after the execution has ended, so it changes nothing while an iteration is
+        /// running. The case it exists for is a thread that this runtime does not control reaching it late,
+        /// such as a thread-pool thread that posts an await continuation through <see cref="ControlledSynchronizationContext"/>
+        /// or queues a task on <see cref="ControlledTaskScheduler"/>. Those already received this exception
+        /// from <see cref="RunOnControlledThread"/> between detaching and disposal, and the synchronization
+        /// context drops the continuation when it does. After disposal they instead failed with a
+        /// <see cref="NullReferenceException"/> while creating the operation, which escaped the post and
+        /// terminated the process.
+        /// </para>
+        /// <para>
+        /// Controlled code still unwinding after the execution detached reaches it too, for example through
+        /// a rewritten <see cref="Task.Delay(TimeSpan)"/>, <see cref="Thread"/> constructor or
+        /// <see cref="Operation.CreateNext"/>. For a delay this replaces the <see cref="TaskSchedulerException"/>
+        /// wrapping the same exception that it raised before.
+        /// </para>
+        /// </remarks>
+        internal void ThrowIfExecutionHasEnded()
+        {
+            if (this.ExecutionStatus != ExecutionStatus.Running)
+            {
+                throw new ThreadInterruptedException();
             }
         }
 
@@ -3972,6 +4029,15 @@ namespace Microsoft.Coyote.Runtime
                 RuntimeProvider.Deregister(this.Id);
                 using (SynchronizedSection.Enter(this.RuntimeLock))
                 {
+                    // The engine disposes the runtime of an iteration even if its test never started, in
+                    // which case nothing has detached it. Ending the execution here, under the lock and
+                    // before any state is cleared, is what lets every check of the execution status refuse
+                    // work that arrives after disposal, rather than admit it into a cleared runtime.
+                    if (this.ExecutionStatus is ExecutionStatus.Running)
+                    {
+                        this.ExecutionStatus = ExecutionStatus.Disposed;
+                    }
+
                     foreach (var op in this.OperationMap.Values)
                     {
                         op.Dispose();

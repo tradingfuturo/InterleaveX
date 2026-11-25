@@ -316,8 +316,14 @@ namespace Microsoft.Coyote.Actors
         /// </summary>
         protected ActorOperation GetOrCreateActorOperation(ActorId id, Actor actor)
         {
-            var op = this.Runtime.GetOperationWithId<ActorOperation>(id.Value);
-            return op ?? new ActorOperation(id.Value, id.Name, actor, this.Runtime);
+            using (this.Runtime.EnterSynchronizedSection())
+            {
+                // An actor operation is created here rather than by the runtime, so it has to apply the
+                // same rule: no operation is created once the execution has ended.
+                this.Runtime.ThrowIfExecutionHasEnded();
+                var op = this.Runtime.GetOperationWithId<ActorOperation>(id.Value);
+                return op ?? new ActorOperation(id.Value, id.Name, actor, this.Runtime);
+            }
         }
 
         /// <inheritdoc/>
