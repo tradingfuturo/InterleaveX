@@ -15,6 +15,36 @@ concurrency defects across our codebase.
 
 PipFlow Platform® is a registered trademark of TradingFuturo, LLC.
 
+### v1.9.0 (InterleaveX)
+- Work that arrives after a test iteration has ended is refused rather than admitted
+  into a runtime that has detached or been disposed. An await continuation posted by a
+  thread the runtime does not control could reach operation creation after disposal had
+  cleared the operation map, and the resulting `NullReferenceException` escaped onto the
+  thread pool and terminated the test host. Operation creation, a task queued on the
+  controlled scheduler and actor creation now all throw the `ThreadInterruptedException`
+  the runtime already raised between detaching and disposal, which the synchronization
+  context drops. A thread waiting for a new operation to start is also released when
+  the runtime detaches before that operation reports its start; a waiter the runtime
+  does not interrupt previously waited for good.
+- Exact, replayable virtual deadlines for `Task.Delay`, `TimeProvider` overloads,
+  timers, `PeriodicTimer`, `CancelAfter` and `Task.WaitAsync`; cancellation and
+  `HttpClient.Timeout` deadlines expire only when the program is otherwise stuck, and a
+  periodic timer can no longer starve other operations through optional clock advances.
+- Synchronization models: named mutex ownership and abandonment, named events shared
+  across aliases, wait-handle grants and multi-handle waits, semaphore waiter lifecycle
+  and barging, reader-writer lock admission, recursion and disposal, `Monitor.TryEnter`
+  as a probe, `ManualResetEventSlim`, linked cancellation sources and registration
+  `Dispose`/`DisposeAsync`.
+- Rewriting: transactional, journaled in-place publication that rejects source drift,
+  method-group delegates rewritten to modelled static methods (including generic ones),
+  constrained and value-type dispatch preserved, and a read of
+  `SynchronizationContext.Current` no longer reported as uncontrolled.
+- Hosting and HTTP: controlled handler dispatch and request lifetimes, and the
+  `BackgroundService` model keeps its public interfaces.
+- `Configuration.WithTimeoutDelay` is no longer marked obsolete: it still sets how
+  often actor mock timers fire during interleaving testing. No delay path reads it any
+  more, which supersedes the v1.8.3 note on `ScheduleDelay` below.
+
 ### v1.8.3 (InterleaveX)
 - `Microsoft.Extensions.Hosting.BackgroundService` is now modelled, so a hosted
   service can be started and stopped under the scheduler. Its `StopAsync` waits on
