@@ -960,9 +960,20 @@ namespace Microsoft.Coyote.Actors
         /// <inheritdoc/>
         public void Dispose()
         {
-            this.Dispose(true);
+            if (this.Runtime.IsEngineOwned)
+            {
+                this.Runtime.Dispose();
+            }
+            else
+            {
+                this.DisposeResources();
+            }
+
             GC.SuppressFinalize(this);
         }
+
+        /// <summary>Releases the actor state when its owner is finished with it.</summary>
+        internal void DisposeResources() => this.Dispose(true);
 
         /// <summary>
         /// The mocked execution context of an actor program.

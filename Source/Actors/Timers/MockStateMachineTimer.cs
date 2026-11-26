@@ -32,7 +32,7 @@ namespace Microsoft.Coyote.Actors.Timers.Mocks
         /// <summary>
         /// Adjusts the probability of firing a timeout event.
         /// </summary>
-        private uint Delay;
+        private int Delay;
 
         [Start]
         [OnEntry(nameof(Setup))]
@@ -67,10 +67,7 @@ namespace Microsoft.Coyote.Actors.Timers.Mocks
         {
             // Try to send the next timeout event.
             bool isTimeoutSent = false;
-            int delay = (int)this.Delay > 0 ? (int)this.Delay : 1;
-
-            // TODO: do we need some normalization of delay here ... ?
-            if ((this.RandomInteger(delay) is 0) && this.RandomBoolean())
+            if ((this.RandomInteger(this.Delay) is 0) && this.RandomBoolean())
             {
                 // The probability of sending a timeout event is at most 1/N.
                 this.SendEvent(this.Owner.Id, this.TimeoutEvent);

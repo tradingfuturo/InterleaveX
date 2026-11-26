@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -401,11 +402,23 @@ namespace Microsoft.Coyote.Runtime
         /// </remarks>
         private volatile ExecutionStatus ExecutionStatusValue;
 
-        /// <summary>The testing engine retains iteration state until it has collected its report.</summary>
-        private readonly bool IsEngineOwned;
+        /// <summary>Releases the engine-owned extension after the engine has collected its report.</summary>
+        private readonly Action DisposeEngineOwnedExtension;
+
+        /// <summary>An exception handler requested disposal before the test's outcome was known.</summary>
+        private volatile bool IsDisposalDeferred;
+
+#if NETSTANDARD2_0
+        // The .NET Standard 2.0 reference assembly omits this API even on hosts that implement it.
+        private static readonly Func<IntPtr> GetExceptionPointers = (Func<IntPtr>)typeof(Marshal)
+            .GetMethod("GetExceptionPointers", Type.EmptyTypes)?.CreateDelegate(typeof(Func<IntPtr>));
+#endif
 
         /// <summary>True once cleanup has claimed this runtime's resources under the runtime lock.</summary>
         private bool AreResourcesDisposed;
+
+        /// <summary>True if the testing engine owns final cleanup of this iteration.</summary>
+        internal bool IsEngineOwned => this.DisposeEngineOwnedExtension != null;
 
         /// <summary>
         /// The execution status of the runtime.
@@ -490,21 +503,21 @@ namespace Microsoft.Coyote.Runtime
         /// Initializes a new instance of the <see cref="CoyoteRuntime"/> class.
         /// </summary>
         internal static CoyoteRuntime Create(Configuration configuration, OperationScheduler scheduler,
-            LogWriter logWriter, LogManager logManager, IRuntimeExtension extension, bool isEngineOwned = false) =>
-            new CoyoteRuntime(configuration, scheduler, scheduler.ValueGenerator, logWriter, logManager, extension, isEngineOwned);
+            LogWriter logWriter, LogManager logManager, IRuntimeExtension extension, Action disposeEngineOwnedExtension = null) =>
+            new CoyoteRuntime(configuration, scheduler, scheduler.ValueGenerator, logWriter, logManager, extension, disposeEngineOwnedExtension);
 
         /// <summary>
         /// Initializes a new instance of the <see cref="CoyoteRuntime"/> class.
         /// </summary>
         private CoyoteRuntime(Configuration configuration, OperationScheduler scheduler, IRandomValueGenerator valueGenerator,
-            LogWriter logWriter, LogManager logManager, IRuntimeExtension extension, bool isEngineOwned = false)
+            LogWriter logWriter, LogManager logManager, IRuntimeExtension extension, Action disposeEngineOwnedExtension = null)
         {
             // Registers the runtime with the provider which in return assigns a unique identifier.
             this.Id = RuntimeProvider.Register(this);
             this.Generation = Interlocked.Increment(ref GenerationCounter);
 
             this.Configuration = configuration;
-            this.IsEngineOwned = isEngineOwned;
+            this.DisposeEngineOwnedExtension = disposeEngineOwnedExtension;
             this.Scheduler = scheduler;
             this.RuntimeLock = new object();
             this.CancellationSource = new CancellationTokenSource();
@@ -597,6 +610,14 @@ namespace Microsoft.Coyote.Runtime
                 this.RegisterKnownControlledTask(task);
                 TaskServices.WaitUntilTaskCompletes(this, op, task);
                 task.GetAwaiter().GetResult();
+
+                if (this.IsDisposalDeferred)
+                {
+                    using (SynchronizedSection.Enter(this.RuntimeLock))
+                    {
+                        this.Detach(ExecutionStatus.Disposed);
+                    }
+                }
 
                 // Wait for any operations managed by the runtime extension to reach quiescence and propagate any exceptions.
                 // This is required in tests that use a runtime extension so that the test does not terminate early, because
@@ -1872,12 +1893,10 @@ namespace Microsoft.Coyote.Runtime
         {
             this.OperationStartingCallback?.Invoke(op);
 
-            // Configures the execution context of the current thread with data
-            // related to the runtime and the operation executed by this thread.
-            this.SetCurrentExecutionContext(op);
             using (SynchronizedSection.Enter(this.RuntimeLock))
             {
                 this.ThrowIfExecutionHasEnded();
+                this.SetCurrentExecutionContext(op);
                 this.LogWriter.LogDebug("[coyote::debug] Operation {0} started executing on thread '{1}'.",
                     op.DebugInfo, Thread.CurrentThread.ManagedThreadId);
                 op.Status = OperationStatus.Enabled;
@@ -4101,7 +4120,11 @@ namespace Microsoft.Coyote.Runtime
                 this.StateHashingFunctions.Clear();
                 this.OperationCompleted = null;
 
-                if (!(this.Extension is NullRuntimeExtension))
+                if (this.IsEngineOwned)
+                {
+                    this.DisposeEngineOwnedExtension();
+                }
+                else if (!(this.Extension is NullRuntimeExtension))
                 {
                     this.Extension.Dispose();
                 }
@@ -4134,7 +4157,19 @@ namespace Microsoft.Coyote.Runtime
             {
                 using (SynchronizedSection.Enter(this.RuntimeLock))
                 {
-                    this.Detach(ExecutionStatus.Disposed);
+                    if (this.ExecutionStatus is ExecutionStatus.Running && this.BugReport is null)
+                    {
+                        // Detach interrupts the calling operation and publishes the iteration outcome.
+                        // A using/finally must first let the exception reach the test delegate or its task.
+                        if (Current == this && IsHandlingException())
+                        {
+                            this.IsDisposalDeferred = true;
+                        }
+                        else
+                        {
+                            this.Detach(ExecutionStatus.Disposed);
+                        }
+                    }
                 }
             }
             else
@@ -4143,6 +4178,24 @@ namespace Microsoft.Coyote.Runtime
             }
 
             GC.SuppressFinalize(this);
+        }
+
+        /// <summary>Checks whether interrupting this thread could replace an exception in flight.</summary>
+        private static bool IsHandlingException()
+        {
+            try
+            {
+#if NETSTANDARD2_0
+                return GetExceptionPointers is null || GetExceptionPointers() != IntPtr.Zero;
+#else
+                return Marshal.GetExceptionPointers() != IntPtr.Zero;
+#endif
+            }
+            catch (PlatformNotSupportedException)
+            {
+                // Without exception state, let the test delegate deliver its outcome before detaching.
+                return true;
+            }
         }
     }
 }

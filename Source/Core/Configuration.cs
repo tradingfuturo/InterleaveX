@@ -236,10 +236,7 @@ namespace Microsoft.Coyote
         internal bool FailOnMaxStepsBound;
 
         /// <summary>
-        /// Value that controls the probability of triggering a timeout during systematic testing.
-        /// Decrease the value to increase the frequency of timeouts (e.g. a value of 1 corresponds
-        /// to a 50% probability), or increase the value to decrease the frequency (e.g. a value of
-        /// 10 corresponds to a 10% probability).
+        /// Configured bound for the integer choice that controls how often mock actor timers fire during interleaving testing.
         /// </summary>
         [DataMember]
         public uint TimeoutDelay { get; internal set; }
@@ -923,11 +920,11 @@ namespace Microsoft.Coyote
         /// </summary>
         /// <param name="delay">The timeout delay during testing, which by default is 10.</param>
         /// <remarks>
-        /// Increase the value to decrease the probability. This value is not a unit of time. It applies
-        /// to the mock timers that actors use during interleaving testing, each of which fires with a
-        /// probability of at most 1/delay on each opportunity. It is ignored under fuzzing, where actors
-        /// use real timers, and it has no effect on task delays and timers, whose deadlines run on the
-        /// virtual clock during interleaving testing.
+        /// During interleaving testing, a mock actor timer fires when an integer choice is zero and a boolean
+        /// choice is true. The integer choice ranges from zero through one less than the effective bound.
+        /// Zero uses a bound of 1, and values above 2147483647 use 2147483647. With uniformly random choices,
+        /// a bound of 10 gives a 5% chance to fire per opportunity. Actor timers use real time under fuzzing.
+        /// Task delays and timers use the virtual clock during interleaving testing.
         /// </remarks>
         public Configuration WithTimeoutDelay(uint delay)
         {

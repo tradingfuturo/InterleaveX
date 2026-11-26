@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+using System;
+
 namespace Microsoft.Coyote.Actors.Timers.Mocks
 {
     /// <summary>
@@ -21,7 +23,7 @@ namespace Microsoft.Coyote.Actors.Timers.Mocks
         /// <summary>
         /// Adjusts the probability of firing a timeout event.
         /// </summary>
-        internal readonly uint Delay;
+        internal readonly int Delay;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="TimerSetupEvent"/> class.
@@ -33,7 +35,7 @@ namespace Microsoft.Coyote.Actors.Timers.Mocks
         {
             this.Info = info;
             this.Owner = owner;
-            this.Delay = delay;
+            this.Delay = (int)Math.Max(1u, Math.Min(delay, int.MaxValue));
         }
     }
 }

@@ -17,7 +17,7 @@ public class Configuration
 | [MaxUnfairSchedulingSteps](Configuration/MaxUnfairSchedulingSteps.md) { get; } | The maximum scheduling steps to explore for unfair schedulers. By default this is set to 10,000 steps. |
 | [RandomGeneratorSeed](Configuration/RandomGeneratorSeed.md) { get; } | Custom seed to be used by the random value generator. By default, this value is null indicating that no seed has been set. |
 | [TestingIterations](Configuration/TestingIterations.md) { get; } | Number of testing iterations. |
-| [TimeoutDelay](Configuration/TimeoutDelay.md) { get; } | Value that controls the probability of triggering a timeout during systematic testing. Decrease the value to increase the frequency of timeouts (e.g. a value of 1 corresponds to a 50% probability), or increase the value to decrease the frequency (e.g. a value of 10 corresponds to a 10% probability). |
+| [TimeoutDelay](Configuration/TimeoutDelay.md) { get; } | Configured bound for the integer choice that controls how often mock actor timers fire during interleaving testing. |
 | [VerbosityLevel](Configuration/VerbosityLevel.md) { get; } | The level of verbosity to use during logging. |
 | [WithActivityCoverageReported](Configuration/WithActivityCoverageReported.md)(…) | Updates the configuration to enable or disable reporting activity coverage. |
 | [WithActorTraceVisualizationEnabled](Configuration/WithActorTraceVisualizationEnabled.md)(…) | Updates the configuration with actor trace visualization enabled or disabled. If enabled, the testing engine can produce a visual graph representing an execution leading up to a bug. |

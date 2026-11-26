@@ -4,6 +4,7 @@
 using System;
 using System.Threading.Tasks;
 using Microsoft.Coyote.Actors.Timers;
+using Microsoft.Coyote.Actors.Timers.Mocks;
 using Microsoft.Coyote.Logging;
 using Microsoft.Coyote.Runtime;
 using Xunit;
@@ -16,6 +17,20 @@ namespace Microsoft.Coyote.Actors.Tests
         public TimerTests(ITestOutputHelper output)
             : base(output)
         {
+        }
+
+        [Theory]
+        [InlineData(0u, 1)]
+        [InlineData(1u, 1)]
+        [InlineData(10u, 10)]
+        [InlineData((uint)int.MaxValue, int.MaxValue)]
+        [InlineData((uint)int.MaxValue + 1, int.MaxValue)]
+        [InlineData(uint.MaxValue, int.MaxValue)]
+        public void TestMockTimerChoiceBound(uint delay, int expected)
+        {
+            var configuration = Configuration.Create().WithTimeoutDelay(delay);
+            var setup = new TimerSetupEvent(null, null, configuration.TimeoutDelay);
+            Assert.Equal(expected, setup.Delay);
         }
 
         private class SetupEvent : Event

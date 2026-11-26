@@ -407,7 +407,7 @@ namespace Microsoft.Coyote.SystematicTesting
                 var logManager = RuntimeFactory.CreateLogManager(iterationLogWriter);
                 var actorRuntimeExtension = Actors.RuntimeFactory.Create(this.Configuration, logManager, this.Scheduler.SchedulingPolicy);
                 runtime = CoyoteRuntime.Create(this.Configuration, this.Scheduler, iterationLogWriter, logManager,
-                    actorRuntimeExtension, isEngineOwned: true);
+                    actorRuntimeExtension, actorRuntimeExtension.DisposeResources);
                 actorRuntimeExtension.WithRuntime(runtime);
 
                 // Set the test method iteration logger, if one can be set.

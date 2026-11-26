@@ -60,6 +60,108 @@ namespace Microsoft.Coyote.Runtime.Tests
             Assert.Empty(report.InternalErrors);
         }
 
+        [Theory(Timeout = 10000)]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestDisposingRuntimeWhileUnwindingPreservesException(bool asynchronous)
+        {
+            var expected = new InvalidOperationException("Failure inside the runtime scope.");
+            var configuration = this.GetConfiguration().WithTestingIterations(1).WithTestIterationsRunToCompletion();
+            void Fail()
+            {
+                using (RuntimeProvider.Current)
+                {
+                    throw expected;
+                }
+            }
+
+            var report = asynchronous ? this.RunSystematicTest(async () =>
+            {
+                await Task.Yield();
+                Fail();
+            }, configuration) : this.RunSystematicTest(Fail, configuration);
+
+            Assert.Equal(1, report.NumOfFoundBugs);
+            Assert.Same(expected, report.ThrownException);
+            Assert.Empty(report.InternalErrors);
+        }
+
+        [Fact(Timeout = 10000)]
+        public void TestDisposalAfterHandledExceptionEndsIteration()
+        {
+            CoyoteRuntime runtime = null;
+            bool handled = false;
+            this.RunSystematicTest(() =>
+            {
+                runtime = CoyoteRuntime.Current;
+                try
+                {
+                    using (runtime)
+                    {
+                        throw new InvalidOperationException("Handled by the test.");
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    handled = true;
+                }
+            }, this.GetConfiguration().WithTestingIterations(1));
+
+            Assert.True(handled);
+            Assert.Equal(ExecutionStatus.Disposed, runtime.ExecutionStatus);
+        }
+
+        [Fact(Timeout = 10000)]
+        public void TestDisposalFromFailureCallbackPreservesBugReport()
+        {
+            var report = this.RunSystematicTest(() =>
+            {
+                var runtime = RuntimeProvider.Current;
+                runtime.OnFailure += _ => runtime.Dispose();
+                Specification.Assert(false, "Failure observed by the callback.");
+            }, this.GetConfiguration().WithTestingIterations(1).WithTestIterationsRunToCompletion());
+
+            Assert.Equal(1, report.NumOfFoundBugs);
+            Assert.Contains("Failure observed by the callback.", Assert.Single(report.BugReports));
+        }
+
+        [Fact(Timeout = 10000)]
+        public void TestRejectedOperationStartPreservesCallerContext()
+        {
+            using var detached = new ManualResetEventSlim(false);
+            Thread caller = null;
+            Exception failure = null;
+            var original = new SynchronizationContext();
+            SynchronizationContext afterStart = null;
+            ControlledOperation operationAfterStart = null;
+            this.RunSystematicTest(() =>
+            {
+                ulong id = Operation.CreateNext().Value;
+                Operation.Start(id);
+                caller = new Thread(() =>
+                {
+                    SynchronizationContext.SetSynchronizationContext(original);
+                    if (detached.Wait(TimeSpan.FromSeconds(5)))
+                    {
+                        failure = Record.Exception(() => Operation.OnStarted(id));
+                        afterStart = SynchronizationContext.Current;
+                        operationAfterStart = CoyoteRuntime.GetExecutingOperationUnsynchronized();
+                    }
+                });
+                caller.IsBackground = true;
+                caller.Start();
+            }, this.GetConfiguration().WithTestingIterations(1), endIterationCallBack: _ =>
+            {
+                // The iteration has detached, but the engine still retains the registered operation.
+                detached.Set();
+                Assert.True(caller.Join(TimeSpan.FromSeconds(5)));
+            });
+
+            Assert.IsType<ThreadInterruptedException>(failure);
+            Assert.Same(original, afterStart);
+            Assert.Null(operationAfterStart);
+        }
+
         [Fact(Timeout = 10000)]
         public void TestCapturedSchedulerRejectsTaskAfterDisposal()
         {
