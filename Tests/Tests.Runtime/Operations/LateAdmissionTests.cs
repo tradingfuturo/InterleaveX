@@ -32,6 +32,95 @@ namespace Microsoft.Coyote.Runtime.Tests
         {
         }
 
+        [Theory(Timeout = 10000)]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task TestDisposingActiveRuntimeEndsIterationAndPreservesReport(bool useThreadPool)
+        {
+            int iterations = 0;
+            ICoyoteRuntime first = null;
+            var report = await Task.Run(() => this.RunSystematicTest(() =>
+            {
+                if (++iterations is 1)
+                {
+                    first = RuntimeProvider.Current;
+                    first.Dispose();
+                }
+                else
+                {
+                    // A stale reference cannot tear down the next iteration or decrement its counters.
+                    first.Dispose();
+                    Specification.Assert(CoyoteRuntime.IsExecutionControlled, "The second iteration lost control.");
+                }
+            },
+            this.GetConfiguration().WithTestingIterations(2).WithControlledThreadPoolingEnabled(useThreadPool)));
+
+            Assert.Equal(2, iterations);
+            Assert.Equal(2, report.TotalControlledOperations);
+            Assert.Empty(report.InternalErrors);
+        }
+
+        [Fact(Timeout = 10000)]
+        public void TestCapturedSchedulerRejectsTaskAfterDisposal()
+        {
+            TaskScheduler scheduler = null;
+            this.RunSystematicTest(() =>
+            {
+                scheduler = Rewriting.Types.Threading.Tasks.TaskFactory.get_Scheduler(Task.Factory);
+            },
+            this.GetConfiguration().WithTestingIterations(1));
+
+            bool hasRun = false;
+            var ex = Assert.Throws<TaskSchedulerException>(() =>
+            {
+                _ = Task.Factory.StartNew(() => hasRun = true, CancellationToken.None, TaskCreationOptions.None, scheduler);
+            });
+            Assert.IsType<ThreadInterruptedException>(ex.InnerException);
+
+            var inlineTask = new Task(() => hasRun = true);
+            ex = Assert.Throws<TaskSchedulerException>(() => inlineTask.RunSynchronously(scheduler));
+            Assert.IsType<ThreadInterruptedException>(ex.InnerException);
+            Assert.False(hasRun);
+        }
+
+        [Fact(Timeout = 10000)]
+        public async Task TestCapturedSchedulerRejectsTaskWhenShutdownWinsDispatch()
+        {
+            using var reserved = new ManualResetEventSlim(false);
+            using var release = new ManualResetEventSlim(false);
+            Task<Exception> submission = null;
+            bool hasRun = false;
+            try
+            {
+                this.RunSystematicTest(() =>
+                {
+                    var scheduler = Rewriting.Types.Threading.Tasks.TaskFactory.get_Scheduler(Task.Factory);
+                    // The root is already running. Its only child reservation belongs to the submission below.
+                    ControlledThreadPool.ReservationFaultInjector = _ =>
+                    {
+                        reserved.Set();
+                        release.Wait();
+                    };
+
+                    submission = Task.Run(() => Record.Exception(() =>
+                    {
+                        _ = Task.Factory.StartNew(() => hasRun = true, CancellationToken.None, TaskCreationOptions.None, scheduler);
+                    }));
+                    Specification.Assert(reserved.Wait(TimeSpan.FromSeconds(5)), "The worker was never reserved.");
+                },
+                this.GetConfiguration().WithTestingIterations(1).WithControlledThreadPoolingEnabled());
+            }
+            finally
+            {
+                ControlledThreadPool.ReservationFaultInjector = null;
+                release.Set();
+            }
+
+            var ex = Assert.IsType<TaskSchedulerException>(await submission);
+            Assert.IsType<ThreadInterruptedException>(ex.InnerException);
+            Assert.False(hasRun);
+        }
+
         /// <summary>
         /// Holds a post made by an uncontrolled thread just before its continuation is admitted, lets
         /// the iteration end and the engine dispose the runtime, then releases it.

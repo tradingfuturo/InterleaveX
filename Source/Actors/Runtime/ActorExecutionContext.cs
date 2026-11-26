@@ -266,6 +266,11 @@ namespace Microsoft.Coyote.Actors
         /// </summary>
         internal virtual Actor CreateActor(ActorId id, Type type, string name, Actor creator, EventGroup eventGroup)
         {
+            if (this.Runtime.SchedulingPolicy is SchedulingPolicy.Fuzzing)
+            {
+                this.Runtime.ThrowIfExecutionHasEnded();
+            }
+
             if (!type.IsSubclassOf(typeof(Actor)))
             {
                 this.Assert(false, "Type '{0}' is not an actor.", type.FullName);
@@ -1103,6 +1108,7 @@ namespace Microsoft.Coyote.Actors
                 // Using ulong.MaxValue because a Create operation cannot specify
                 // the id of its target, because the id does not exist yet.
                 this.Runtime.ScheduleNextOperation(creator?.Operation, SchedulingPointType.Create);
+                this.Runtime.ThrowIfExecutionHasEnded();
                 this.ResetProgramCounter(creator);
 
                 if (id is null)

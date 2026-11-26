@@ -401,6 +401,12 @@ namespace Microsoft.Coyote.Runtime
         /// </remarks>
         private volatile ExecutionStatus ExecutionStatusValue;
 
+        /// <summary>The testing engine retains iteration state until it has collected its report.</summary>
+        private readonly bool IsEngineOwned;
+
+        /// <summary>True once cleanup has claimed this runtime's resources under the runtime lock.</summary>
+        private bool AreResourcesDisposed;
+
         /// <summary>
         /// The execution status of the runtime.
         /// </summary>
@@ -484,20 +490,21 @@ namespace Microsoft.Coyote.Runtime
         /// Initializes a new instance of the <see cref="CoyoteRuntime"/> class.
         /// </summary>
         internal static CoyoteRuntime Create(Configuration configuration, OperationScheduler scheduler,
-            LogWriter logWriter, LogManager logManager, IRuntimeExtension extension) =>
-            new CoyoteRuntime(configuration, scheduler, scheduler.ValueGenerator, logWriter, logManager, extension);
+            LogWriter logWriter, LogManager logManager, IRuntimeExtension extension, bool isEngineOwned = false) =>
+            new CoyoteRuntime(configuration, scheduler, scheduler.ValueGenerator, logWriter, logManager, extension, isEngineOwned);
 
         /// <summary>
         /// Initializes a new instance of the <see cref="CoyoteRuntime"/> class.
         /// </summary>
         private CoyoteRuntime(Configuration configuration, OperationScheduler scheduler, IRandomValueGenerator valueGenerator,
-            LogWriter logWriter, LogManager logManager, IRuntimeExtension extension)
+            LogWriter logWriter, LogManager logManager, IRuntimeExtension extension, bool isEngineOwned = false)
         {
             // Registers the runtime with the provider which in return assigns a unique identifier.
             this.Id = RuntimeProvider.Register(this);
             this.Generation = Interlocked.Increment(ref GenerationCounter);
 
             this.Configuration = configuration;
+            this.IsEngineOwned = isEngineOwned;
             this.Scheduler = scheduler;
             this.RuntimeLock = new object();
             this.CancellationSource = new CancellationTokenSource();
@@ -627,26 +634,22 @@ namespace Microsoft.Coyote.Runtime
         /// </summary>
         internal void Schedule(Task task)
         {
-            // Check if an existing controlled operation is stored in the state of the task.
             ControlledOperation op;
-            if (task.AsyncState is ControlledOperation existingOp)
+            using (SynchronizedSection.Enter(this.RuntimeLock))
             {
-                using (SynchronizedSection.Enter(this.RuntimeLock))
+                if (task.AsyncState is ControlledOperation existingOp)
                 {
-                    // Resetting the operation would make it schedulable again in a runtime that has
-                    // stopped, so the end of the execution must be decided before that.
                     this.ThrowIfExecutionHasEnded();
                     op = existingOp;
                     this.TryResetOperation(op);
                 }
-            }
-            else
-            {
-                op = this.CreateControlledOperation();
-            }
+                else
+                {
+                    op = this.CreateControlledOperation();
+                }
 
-            // Register this task as a known controlled task.
-            this.ControlledTasks.TryAdd(task, op);
+                this.ControlledTasks.TryAdd(task, op);
+            }
 
             Action runTask = () => this.ControlledTaskScheduler.ExecuteTask(task);
 
@@ -1124,7 +1127,11 @@ namespace Microsoft.Coyote.Runtime
             if (!this.Configuration.IsControlledThreadPoolingEnabled)
             {
                 Thread unpooled = this.CreateControlledThread(op, logic, preCondition, postCondition);
-                this.StartControlledThread(unpooled, op: op);
+                if (!this.StartControlledThread(unpooled, op: op))
+                {
+                    throw new ThreadInterruptedException();
+                }
+
                 return;
             }
 
@@ -1167,18 +1174,10 @@ namespace Microsoft.Coyote.Runtime
                 ControlledThreadPool.ReservationFaultInjector?.Invoke(worker);
                 using (SynchronizedSection.Enter(this.RuntimeLock))
                 {
-                    if (this.ExecutionStatus is ExecutionStatus.Running)
-                    {
-                        this.StartOperation(op);
-                        worker.Dispatch(workItem.Run);
-                        isWorkerOwned = true;
-                    }
-
-                    // Otherwise the runtime detached between the two sections, so the operation must
-                    // not start. Leaving the worker unowned rolls the reservation back through the
-                    // finally below, which is the same path a failure in this section takes: both must
-                    // release the thread and remove the mappings, and having one path rather than two
-                    // is what keeps them from diverging.
+                    this.ThrowIfExecutionHasEnded();
+                    this.StartOperation(op);
+                    worker.Dispatch(workItem.Run);
+                    isWorkerOwned = true;
                 }
             }
             finally
@@ -1338,7 +1337,7 @@ namespace Microsoft.Coyote.Runtime
         /// <summary>
         /// Starts executing the specified controlled thread with an optional input parameter.
         /// </summary>
-        internal void StartControlledThread(Thread thread, ControlledOperation op = null, object input = null)
+        internal bool StartControlledThread(Thread thread, ControlledOperation op = null, object input = null)
         {
             using (SynchronizedSection.Enter(this.RuntimeLock))
             {
@@ -1362,7 +1361,11 @@ namespace Microsoft.Coyote.Runtime
                     {
                         thread.Start(input);
                     }
+
+                    return true;
                 }
+
+                return false;
             }
         }
 
@@ -1452,10 +1455,9 @@ namespace Microsoft.Coyote.Runtime
         /// that <see cref="RunOnControlledThread"/> and <see cref="CreateControlledThread"/> raise in that case.
         /// </summary>
         /// <remarks>
-        /// It is assumed that this method runs in the scope of a <see cref="SynchronizedSection"/>, which is
-        /// what makes the check decisive: <see cref="Detach"/> and <see cref="Dispose(bool)"/> both end the
-        /// execution under the same lock, and disposal clears the operation map that a new operation needs
-        /// in order to find its parent.
+        /// The volatile status can be checked before invoking user code. When admitting an operation,
+        /// hold the runtime lock across this check and registration so shutdown cannot clear the parent
+        /// operation between them.
         /// <para>
         /// This can only fire after the execution has ended, so it changes nothing while an iteration is
         /// running. The case it exists for is a thread that this runtime does not control reaching it late,
@@ -1875,6 +1877,7 @@ namespace Microsoft.Coyote.Runtime
             this.SetCurrentExecutionContext(op);
             using (SynchronizedSection.Enter(this.RuntimeLock))
             {
+                this.ThrowIfExecutionHasEnded();
                 this.LogWriter.LogDebug("[coyote::debug] Operation {0} started executing on thread '{1}'.",
                     op.DebugInfo, Thread.CurrentThread.ManagedThreadId);
                 op.Status = OperationStatus.Enabled;
@@ -3992,13 +3995,16 @@ namespace Microsoft.Coyote.Runtime
                 }
 
                 // Register the explored execution path for coverage.
-                this.CoverageInfo.DeclareExploredExecutionPath(this.Scheduler.Trace.GetDigest());
+                if (this.OperationMap.Count > 0)
+                {
+                    this.CoverageInfo.DeclareExploredExecutionPath(this.Scheduler.Trace.GetDigest());
+                }
 
                 this.ExecutionStatus = status;
                 this.CancellationSource.Cancel();
 
                 // Complete any remaining operations at the end of the schedule.
-                ControlledOperation current = ExecutingOperation;
+                ControlledOperation current = ThreadLocalRuntime == this ? ExecutingOperation : null;
                 foreach (var op in this.OperationMap.Values)
                 {
                     if (op.Status != OperationStatus.Completed && op != current)
@@ -4049,58 +4055,61 @@ namespace Microsoft.Coyote.Runtime
         /// <summary>
         /// Disposes runtime resources.
         /// </summary>
-        private void Dispose(bool disposing)
+        internal void DisposeResources()
         {
-            if (disposing)
+            using (SynchronizedSection.Enter(this.RuntimeLock))
             {
-                RuntimeProvider.Deregister(this.Id);
-                using (SynchronizedSection.Enter(this.RuntimeLock))
+                if (this.AreResourcesDisposed)
                 {
-                    // The engine disposes the runtime of an iteration even if its test never started, in
-                    // which case nothing has detached it. Ending the execution here, under the lock and
-                    // before any state is cleared, is what lets every check of the execution status refuse
-                    // work that arrives after disposal, rather than admit it into a cleared runtime.
-                    if (this.ExecutionStatus is ExecutionStatus.Running)
-                    {
-                        this.ExecutionStatus = ExecutionStatus.Disposed;
-                    }
-
-                    foreach (var op in this.OperationMap.Values)
-                    {
-                        op.Dispose();
-                    }
-
-                    foreach (var handler in this.PendingStartOperationMap.Values)
-                    {
-                        // Disposing a handler does not wake a thread waiting on it, so release it first,
-                        // for a runtime disposed before anything detached it.
-                        handler.Set();
-                        handler.Dispose();
-                    }
-
-                    this.ThreadPool.Clear();
-                    this.OperationMap.Clear();
-                    this.SchedulableOperations.Clear();
-                    this.PendingStartOperationMap.Clear();
-                    this.ControlledThreads.Clear();
-                    this.ControlledTasks.Clear();
-                    this.UncontrolledTasks.Clear();
-                    this.UncontrolledInvocations.Clear();
-                    this.SpecificationMonitors.Clear();
-                    this.TaskLivenessMonitors.Clear();
-                    this.StateHashingFunctions.Clear();
-                    this.OperationCompleted = null;
-
-                    if (!(this.Extension is NullRuntimeExtension))
-                    {
-                        this.Extension.Dispose();
-                    }
-
-                    this.ControlledTaskScheduler.Dispose();
-                    this.SyncContext.Dispose();
-                    this.CancellationSource.Dispose();
-                    this.LogWriter.Dispose();
+                    return;
                 }
+
+                if (this.IsEngineOwned)
+                {
+                    // Also handles an engine failure before the test could start.
+                    this.Detach(ExecutionStatus.Disposed);
+                }
+                else
+                {
+                    this.ExecutionStatus = ExecutionStatus.Disposed;
+                    this.IsRunning = false;
+                }
+
+                this.AreResourcesDisposed = true;
+                RuntimeProvider.Deregister(this.Id);
+                foreach (var op in this.OperationMap.Values)
+                {
+                    op.Dispose();
+                }
+
+                foreach (var handler in this.PendingStartOperationMap.Values)
+                {
+                    handler.Set();
+                    handler.Dispose();
+                }
+
+                this.ThreadPool.Clear();
+                this.OperationMap.Clear();
+                this.SchedulableOperations.Clear();
+                this.PendingStartOperationMap.Clear();
+                this.ControlledThreads.Clear();
+                this.ControlledTasks.Clear();
+                this.UncontrolledTasks.Clear();
+                this.UncontrolledInvocations.Clear();
+                this.SpecificationMonitors.Clear();
+                this.TaskLivenessMonitors.Clear();
+                this.StateHashingFunctions.Clear();
+                this.OperationCompleted = null;
+
+                if (!(this.Extension is NullRuntimeExtension))
+                {
+                    this.Extension.Dispose();
+                }
+
+                this.ControlledTaskScheduler.Dispose();
+                this.SyncContext.Dispose();
+                this.CancellationSource.Dispose();
+                this.LogWriter.Dispose();
 
                 if (this.SchedulingPolicy != SchedulingPolicy.None)
                 {
@@ -4121,7 +4130,18 @@ namespace Microsoft.Coyote.Runtime
         /// </summary>
         public void Dispose()
         {
-            this.Dispose(true);
+            if (this.IsEngineOwned)
+            {
+                using (SynchronizedSection.Enter(this.RuntimeLock))
+                {
+                    this.Detach(ExecutionStatus.Disposed);
+                }
+            }
+            else
+            {
+                this.DisposeResources();
+            }
+
             GC.SuppressFinalize(this);
         }
     }

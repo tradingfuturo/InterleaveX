@@ -17,7 +17,7 @@ namespace Microsoft.Coyote.Runtime
         /// <summary>
         /// Responsible for controlling the execution of operations during systematic testing.
         /// </summary>
-        private CoyoteRuntime Runtime;
+        private volatile CoyoteRuntime Runtime;
 
         /// <inheritdoc/>
         public override int MaximumConcurrencyLevel =>
@@ -34,14 +34,15 @@ namespace Microsoft.Coyote.Runtime
 
         /// <inheritdoc/>
         protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) =>
-            this.TryExecuteTask(task);
+            this.Runtime?.HasExecutionEnded is false && this.TryExecuteTask(task);
 
         /// <inheritdoc/>
         protected override void QueueTask(Task task)
         {
-            this.Runtime?.LogWriter.LogDebug("[coyote::debug] Enqueuing task '{0}' from thread '{1}'.",
+            var runtime = this.Runtime ?? throw new ThreadInterruptedException();
+            runtime.LogWriter.LogDebug("[coyote::debug] Enqueuing task '{0}' from thread '{1}'.",
                 task.Id, Thread.CurrentThread.ManagedThreadId);
-            this.Runtime?.Schedule(task);
+            runtime.Schedule(task);
         }
 
         /// <inheritdoc/>

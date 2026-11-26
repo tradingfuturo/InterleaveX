@@ -406,7 +406,8 @@ namespace Microsoft.Coyote.SystematicTesting
                 // Creates a new instance of the controlled runtime and adds the actor runtime extension.
                 var logManager = RuntimeFactory.CreateLogManager(iterationLogWriter);
                 var actorRuntimeExtension = Actors.RuntimeFactory.Create(this.Configuration, logManager, this.Scheduler.SchedulingPolicy);
-                runtime = CoyoteRuntime.Create(this.Configuration, this.Scheduler, iterationLogWriter, logManager, actorRuntimeExtension);
+                runtime = CoyoteRuntime.Create(this.Configuration, this.Scheduler, iterationLogWriter, logManager,
+                    actorRuntimeExtension, isEngineOwned: true);
                 actorRuntimeExtension.WithRuntime(runtime);
 
                 // Set the test method iteration logger, if one can be set.
@@ -470,7 +471,7 @@ namespace Microsoft.Coyote.SystematicTesting
             finally
             {
                 // Clean up runtime resources before the next iteration starts.
-                runtime?.Dispose();
+                runtime?.DisposeResources();
 
                 // Reset the SynchronizedBlock cache to prevent orphaned entries from
                 // persisting across iterations when iterations are interrupted early

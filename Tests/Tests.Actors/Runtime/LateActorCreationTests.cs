@@ -25,18 +25,29 @@ namespace Microsoft.Coyote.Actors.Tests
 
         private class A : Actor
         {
+            internal static int ConstructorCalls;
+
+            public A()
+            {
+                Interlocked.Increment(ref ConstructorCalls);
+            }
         }
 
-        [Fact(Timeout = 10000)]
-        public void TestActorCreatedAfterRuntimeDisposalIsRefused()
+        [Theory(Timeout = 10000)]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestActorCreatedAfterRuntimeDisposalIsRefused(bool fuzzing)
         {
+            A.ConstructorCalls = 0;
             IActorRuntime captured = null;
-            this.Test(runtime => captured = runtime, this.GetConfiguration().WithTestingIterations(1));
+            this.Test(runtime => captured = runtime,
+                this.GetConfiguration().WithTestingIterations(1).WithSystematicFuzzingEnabled(fuzzing));
 
             // The engine has detached and disposed the runtime of the only iteration. This thread is
             // not controlled by it, like a thread-pool thread that creates an actor late.
             Assert.NotNull(captured);
             Assert.Throws<ThreadInterruptedException>(() => captured.CreateActor(typeof(A)));
+            Assert.Equal(0, A.ConstructorCalls);
         }
     }
 }
