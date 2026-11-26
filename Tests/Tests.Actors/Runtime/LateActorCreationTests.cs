@@ -36,6 +36,25 @@ namespace Microsoft.Coyote.Actors.Tests
         [Theory(Timeout = 10000)]
         [InlineData(false)]
         [InlineData(true)]
+        public void TestActorRuntimeExplicitLifetime(bool fuzzing)
+        {
+            bool reachedStop = false;
+            bool continued = false;
+            this.Test(runtime =>
+            {
+                runtime.DisposeAfterIteration();
+                reachedStop = true;
+                runtime.StopIteration();
+                continued = true;
+            }, this.GetConfiguration().WithTestingIterations(1).WithSystematicFuzzingEnabled(fuzzing));
+
+            Assert.True(reachedStop);
+            Assert.False(continued);
+        }
+
+        [Theory(Timeout = 10000)]
+        [InlineData(false)]
+        [InlineData(true)]
         public void TestDisposingActorRuntimeEndsActiveIteration(bool fuzzing)
         {
             int iterations = 0;

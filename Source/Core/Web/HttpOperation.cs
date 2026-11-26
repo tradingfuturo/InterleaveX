@@ -38,14 +38,18 @@ namespace Microsoft.Coyote.Web
             ControlledOperation source)
 #pragma warning restore CA1801 // Parameter not used
         {
-            ulong operationId = runtime.GetNextOperationId();
-            var op = new HttpOperation(operationId, method, path, runtime);
-            if (!runtime.TryGetExecutingOperation(out _))
+            using (runtime.EnterSynchronizedSection())
             {
-                op.IsSourceUncontrolled = true;
-            }
+                runtime.ThrowIfExecutionHasEnded();
+                ulong operationId = runtime.GetNextOperationId();
+                var op = new HttpOperation(operationId, method, path, runtime);
+                if (!runtime.TryGetExecutingOperation(out _))
+                {
+                    op.IsSourceUncontrolled = true;
+                }
 
-            return op;
+                return op;
+            }
         }
     }
 }

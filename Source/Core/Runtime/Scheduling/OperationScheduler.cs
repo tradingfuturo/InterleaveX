@@ -421,10 +421,11 @@ namespace Microsoft.Coyote.Runtime
         /// <param name="maxValue">The max value.</param>
         /// <param name="next">The next integer choice.</param>
         /// <returns>True if there is a next choice, else false.</returns>
-        internal bool GetNextInteger(ControlledOperation current, int maxValue, out int next)
+        /// <param name="isZeroTest">Whether all nonzero choices have the same observable outcome.</param>
+        internal bool GetNextInteger(ControlledOperation current, int maxValue, out int next, bool isZeroTest = false)
         {
             if (this.Strategy is InterleavingStrategy strategy &&
-                strategy.GetNextInteger(current, maxValue, out next))
+                strategy.GetNextInteger(current, maxValue, out next, isZeroTest))
             {
                 this.Trace.AddNondeterministicIntegerDecision(current, next);
                 return true;

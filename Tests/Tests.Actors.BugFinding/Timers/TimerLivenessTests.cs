@@ -4,6 +4,7 @@
 using System;
 using Microsoft.Coyote.Actors.Timers;
 using Microsoft.Coyote.Logging;
+using Microsoft.Coyote.Runtime;
 using Microsoft.Coyote.Specifications;
 using Xunit;
 using Xunit.Abstractions;
@@ -54,6 +55,37 @@ namespace Microsoft.Coyote.Actors.BugFinding.Tests
             private class TimeoutReceived : State
             {
             }
+        }
+
+        private sealed class TimerChoiceLog : RuntimeLogTextFormatter
+        {
+            internal int Choices;
+
+            public override void OnRandom(int result, string callerName, string callerType)
+            {
+                if (callerType == typeof(Timers.Mocks.MockStateMachineTimer).FullName)
+                {
+                    this.Choices++;
+                }
+            }
+        }
+
+        [Theory(Timeout = 10000)]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestLargestTimerBoundReachesSchedulingDecision(bool useQLearning)
+        {
+            var log = new TimerChoiceLog();
+            var configuration = this.GetConfiguration().WithTimeoutDelay(uint.MaxValue)
+                .WithTestingIterations(1).WithMaxSchedulingSteps(80).WithLivenessTemperatureThreshold(0);
+            this.Test(r =>
+            {
+                r.RegisterLog(log);
+                r.RegisterMonitor<LivenessMonitor>();
+                r.CreateActor(typeof(Client));
+            }, useQLearning ? configuration.WithQLearningStrategy() : configuration.WithDFSStrategy());
+
+            Assert.True(log.Choices > 0);
         }
 
         [Fact(Timeout = 5000)]

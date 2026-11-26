@@ -15,6 +15,12 @@ concurrency defects across our codebase.
 
 PipFlow Platform® is a registered trademark of TradingFuturo, LLC.
 
+### v1.10.0 (InterleaveX)
+
+- Tests can use `DisposeAfterIteration()` during asynchronous cleanup to preserve the test outcome,
+  or `StopIteration()` to end an iteration from a catch block. Both are extension methods on
+  `ICoyoteRuntime`, including actor runtimes. [Testing guide](docs/how-to/unit-testing.md#cleanup-and-early-termination)
+
 ### v1.9.0 (InterleaveX)
 - Work that arrives after a test iteration has ended is refused rather than admitted
   into a runtime that has detached or been disposed. An await continuation posted by a

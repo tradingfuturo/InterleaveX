@@ -21,6 +21,10 @@ public interface ICoyoteRuntime : IDisposable
 | [RemoveLog](ICoyoteRuntime/RemoveLog.md)(…) | Use this method to unregister a previously registered [`IRuntimeLog`](./IRuntimeLog.md). |
 | [Stop](ICoyoteRuntime/Stop.md)() | Terminates the runtime, causing any executing operations to eventually complete. |
 
+## Remarks
+
+During systematic testing, [DisposeAfterIteration](RuntimeLifecycleExtensions/DisposeAfterIteration.md) leaves cleanup to the engine, and [StopIteration](RuntimeLifecycleExtensions/StopIteration.md) ends the current iteration.
+
 ## See Also
 
 * namespace [Microsoft.Coyote.Runtime](../Microsoft.Coyote.RuntimeNamespace.md)

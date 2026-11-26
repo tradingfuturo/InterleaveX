@@ -230,6 +230,15 @@ namespace Microsoft.Coyote.Testing.Interleaving
         }
 
         /// <inheritdoc/>
+        internal override bool NextIntegerForZeroTest(ControlledOperation current, int maxValue, out int next)
+        {
+            // All nonzero values lead to the same timer action. Explore the two outcomes.
+            bool available = this.NextBoolean(current, out bool nonzero);
+            next = nonzero ? 1 : 0;
+            return available;
+        }
+
+        /// <inheritdoc/>
         internal override bool NextInteger(ControlledOperation current, int maxValue, out int next)
         {
             NondetIntegerChoice nextChoice = null;

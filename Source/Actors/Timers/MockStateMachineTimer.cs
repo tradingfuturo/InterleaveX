@@ -67,7 +67,8 @@ namespace Microsoft.Coyote.Actors.Timers.Mocks
         {
             // Try to send the next timeout event.
             bool isTimeoutSent = false;
-            if ((this.RandomInteger(this.Delay) is 0) && this.RandomBoolean())
+            int choice = this.Context.GetNondeterministicIntegerChoice(this.Delay, this.Id.Name, this.Id.Type, isZeroTest: true);
+            if (choice is 0 && this.RandomBoolean())
             {
                 // The probability of sending a timeout event is at most 1/N.
                 this.SendEvent(this.Owner.Id, this.TimeoutEvent);

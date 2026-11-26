@@ -12,7 +12,7 @@ public Configuration WithTimeoutDelay(uint delay)
 
 ## Remarks
 
-During interleaving testing, a mock actor timer fires when an integer choice is zero and a boolean choice is true. The integer choice ranges from zero through one less than the effective bound. Zero uses a bound of 1, and values above 2147483647 use 2147483647. With uniformly random choices, a bound of 10 gives a 5% chance to fire per opportunity. Actor timers use real time under fuzzing. Task delays and timers use the virtual clock during interleaving testing.
+During interleaving testing, a mock actor timer fires when an integer choice is zero and a boolean choice is true. The integer choice ranges from zero through one less than the effective bound. Zero uses a bound of 1, and values above 2147483647 use 2147483647. With uniformly random choices, a bound of 10 gives a 5% chance to fire per opportunity. Actor timers use real time under fuzzing. For large bounds, depth-first search and Q-learning group nonzero timer choices into one outcome. Task delays and timers use the virtual clock during interleaving testing.
 
 ## See Also
 

@@ -31,7 +31,7 @@ namespace Microsoft.Coyote.Runtime
     /// <remarks>
     /// Invoking scheduling methods is thread-safe.
     /// </remarks>
-    internal sealed class CoyoteRuntime : ICoyoteRuntime, IDisposable
+    internal sealed class CoyoteRuntime : ICoyoteRuntime, IRuntimeOwner
     {
         /// <summary>
         /// Provides access to the runtime associated with each controlled thread, or null
@@ -416,6 +416,8 @@ namespace Microsoft.Coyote.Runtime
 
         /// <summary>True once cleanup has claimed this runtime's resources under the runtime lock.</summary>
         private bool AreResourcesDisposed;
+
+        CoyoteRuntime IRuntimeOwner.Runtime => this;
 
         /// <summary>True if the testing engine owns final cleanup of this iteration.</summary>
         internal bool IsEngineOwned => this.DisposeEngineOwnedExtension != null;
@@ -2070,7 +2072,7 @@ namespace Microsoft.Coyote.Runtime
         /// <summary>
         /// Returns the next nondeterministic integer choice.
         /// </summary>
-        internal int GetNextNondeterministicIntegerChoice(int maxValue, string callerName, string callerType)
+        internal int GetNextNondeterministicIntegerChoice(int maxValue, string callerName, string callerType, bool isZeroTest = false)
         {
             using (SynchronizedSection.Enter(this.RuntimeLock))
             {
@@ -2093,7 +2095,7 @@ namespace Microsoft.Coyote.Runtime
                     // Update the current operation with the hashed program state.
                     this.ScheduledOperation.LastHashedProgramState = this.ComputeProgramState();
 
-                    if (!this.Scheduler.GetNextInteger(this.ScheduledOperation, maxValue, out result))
+                    if (!this.Scheduler.GetNextInteger(this.ScheduledOperation, maxValue, out result, isZeroTest))
                     {
                         this.Detach(ExecutionStatus.BoundReached);
                     }
@@ -3976,6 +3978,18 @@ namespace Microsoft.Coyote.Runtime
         /// <inheritdoc/>
         public void Stop() => this.IsRunning = false;
 
+        /// <summary>Ends an engine-owned iteration without replacing a failure already being reported.</summary>
+        internal void StopTestIteration()
+        {
+            using (SynchronizedSection.Enter(this.RuntimeLock))
+            {
+                if (this.BugReport is null)
+                {
+                    this.Detach(ExecutionStatus.Stopped);
+                }
+            }
+        }
+
         /// <summary>
         /// Detaches the scheduler and interrupts all controlled operations.
         /// </summary>
@@ -3994,6 +4008,10 @@ namespace Microsoft.Coyote.Runtime
                 if (status is ExecutionStatus.PathExplored)
                 {
                     this.LogWriter.LogInfo("[coyote::test] Exploration finished in runtime '{0}' [reached the end of the test method].", this.Id);
+                }
+                else if (status is ExecutionStatus.Stopped)
+                {
+                    this.LogWriter.LogInfo("[coyote::test] Exploration stopped by the caller in runtime '{0}'.", this.Id);
                 }
                 else if (status is ExecutionStatus.BoundReached)
                 {

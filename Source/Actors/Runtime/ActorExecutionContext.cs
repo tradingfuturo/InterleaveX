@@ -29,7 +29,7 @@ namespace Microsoft.Coyote.Actors
     /// <summary>
     /// The execution context of an actor program.
     /// </summary>
-    internal class ActorExecutionContext : IActorRuntime, IRuntimeExtension
+    internal class ActorExecutionContext : IActorRuntime, IRuntimeExtension, IRuntimeOwner
     {
         /// <summary>
         /// Object used to synchronize access to the runtime event handlers.
@@ -45,6 +45,8 @@ namespace Microsoft.Coyote.Actors
         /// The runtime associated with this context.
         /// </summary>
         internal CoyoteRuntime Runtime { get; private set; }
+
+        CoyoteRuntime IRuntimeOwner.Runtime => this.Runtime;
 
         /// <summary>
         /// Map from unique actor ids to actors.
@@ -579,8 +581,8 @@ namespace Microsoft.Coyote.Actors
         /// <summary>
         /// Returns a controlled nondeterministic integer choice.
         /// </summary>
-        internal virtual int GetNondeterministicIntegerChoice(int maxValue, string callerName, string callerType) =>
-            this.Runtime.GetNextNondeterministicIntegerChoice(maxValue, callerName, callerType);
+        internal virtual int GetNondeterministicIntegerChoice(int maxValue, string callerName, string callerType, bool isZeroTest = false) =>
+            this.Runtime.GetNextNondeterministicIntegerChoice(maxValue, callerName, callerType, isZeroTest);
 
         /// <summary>
         /// Logs that the specified actor invoked an action.
@@ -1417,7 +1419,7 @@ namespace Microsoft.Coyote.Actors
             /// <summary>
             /// Returns a controlled nondeterministic integer choice.
             /// </summary>
-            internal override int GetNondeterministicIntegerChoice(int maxValue, string callerName, string callerType)
+            internal override int GetNondeterministicIntegerChoice(int maxValue, string callerName, string callerType, bool isZeroTest = false)
             {
                 var caller = this.Runtime.GetExecutingOperation<ActorOperation>()?.Actor;
                 if (caller is Actor callerActor)
@@ -1425,7 +1427,8 @@ namespace Microsoft.Coyote.Actors
                     this.IncrementActorProgramCounter(callerActor.Id);
                 }
 
-                return this.Runtime.GetNextNondeterministicIntegerChoice(maxValue, callerName ?? caller?.Id.Name, callerType ?? caller?.Id.Type);
+                return this.Runtime.GetNextNondeterministicIntegerChoice(maxValue,
+                    callerName ?? caller?.Id.Name, callerType ?? caller?.Id.Type, isZeroTest);
             }
 
             /// <inheritdoc/>

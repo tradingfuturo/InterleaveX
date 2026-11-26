@@ -86,6 +86,71 @@ namespace Microsoft.Coyote.Runtime.Tests
             Assert.Empty(report.InternalErrors);
         }
 
+        [Fact]
+        public void TestExplicitLifetimeOutsideTesting()
+        {
+            var standalone = RuntimeProvider.CreateWithConfiguration(this.GetConfiguration(), null, null, null);
+            ICoyoteRuntime runtime = standalone;
+            try
+            {
+                runtime.StopIteration();
+                Assert.False(standalone.IsRunning);
+                Assert.Equal(ExecutionStatus.Running, standalone.ExecutionStatus);
+            }
+            finally
+            {
+                runtime.DisposeAfterIteration();
+            }
+
+            Assert.Equal(ExecutionStatus.Disposed, standalone.ExecutionStatus);
+        }
+
+        [Fact(Timeout = 10000)]
+        public void TestCleanupAfterAwaitInFinallyPreservesException()
+        {
+            var expected = new InvalidOperationException("Failure before asynchronous cleanup.");
+            var report = this.RunSystematicTest(async () =>
+            {
+                try
+                {
+                    throw expected;
+                }
+                finally
+                {
+                    await Task.Yield();
+                    RuntimeProvider.Current.DisposeAfterIteration();
+                }
+            }, this.GetConfiguration().WithTestingIterations(1).WithTestIterationsRunToCompletion());
+
+            Assert.Equal(1, report.NumOfFoundBugs);
+            Assert.Same(expected, report.ThrownException);
+        }
+
+        [Fact(Timeout = 10000)]
+        public void TestStopIterationInCatchInterruptsCaller()
+        {
+            bool continued = false;
+            ICoyoteRuntime runtime = null;
+            var report = this.RunSystematicTest(() =>
+            {
+                runtime = RuntimeProvider.Current;
+                try
+                {
+                    throw new InvalidOperationException("Handled.");
+                }
+                catch (InvalidOperationException)
+                {
+                    runtime.StopIteration();
+                }
+
+                continued = true;
+            }, this.GetConfiguration().WithTestingIterations(1));
+
+            Assert.False(continued);
+            Assert.Equal(ExecutionStatus.Stopped, ((CoyoteRuntime)runtime).ExecutionStatus);
+            Assert.Equal(0, report.NumOfFoundBugs);
+        }
+
         [Fact(Timeout = 10000)]
         public void TestDisposalAfterHandledExceptionEndsIteration()
         {

@@ -3,9 +3,11 @@
 
 #if NET
 using System;
+using System.Collections.Generic;
 using Microsoft.Coyote.Rewriting.Types.Net.Http;
 using Microsoft.Coyote.Runtime;
 using Microsoft.Coyote.Web;
+using Microsoft.Extensions.Primitives;
 using SystemTask = System.Threading.Tasks.Task;
 using SystemTaskCreationOptions = System.Threading.Tasks.TaskCreationOptions;
 using SystemThread = System.Threading.Thread;
@@ -40,7 +42,7 @@ namespace Microsoft.Coyote.Rewriting.Types.Web
         public async SystemTask InvokeAsync(WebFramework.HttpContext context)
         {
             WebFramework.HttpRequest request = context.Request;
-            if (request != null && TryExtractRuntime(request, out CoyoteRuntime runtime))
+            if (request != null && TryExtractRuntime(request.Headers, out CoyoteRuntime runtime))
             {
                 runtime.LogWriter.LogDebug("[coyote::debug] Runtime '{0}' takes control of the '{1} {2}' handler on thread '{3}'.",
                     runtime.Id, request.Method, request.Path, SystemThread.CurrentThread.ManagedThreadId);
@@ -71,13 +73,18 @@ namespace Microsoft.Coyote.Rewriting.Types.Web
         /// <remarks>
         /// The header is removed from the request after the runtime is retrieved.
         /// </remarks>
-        private static bool TryExtractRuntime(WebFramework.HttpRequest request, out CoyoteRuntime runtime)
+        internal static bool TryExtractRuntime(IDictionary<string, StringValues> headers, out CoyoteRuntime runtime)
         {
-            if (request.Headers.TryGetValue(HttpRequestHeader.RuntimeId, out var runtimeId) &&
-                System.Guid.TryParse(runtimeId, out Guid value))
+            if (headers.TryGetValue(HttpRequestHeader.RuntimeId, out var runtimeId) &&
+                Guid.TryParse(runtimeId, out Guid value))
             {
-                request.Headers.Remove(HttpRequestHeader.RuntimeId);
-                RuntimeProvider.TryGetFromId(System.Guid.Parse(runtimeId), out runtime);
+                headers.Remove(HttpRequestHeader.RuntimeId);
+                if (!RuntimeProvider.TryGetFromId(value, out runtime))
+                {
+                    // This request belongs to an iteration whose runtime has already been released.
+                    throw new System.Threading.ThreadInterruptedException();
+                }
+
                 return true;
             }
 

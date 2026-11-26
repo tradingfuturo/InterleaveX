@@ -157,8 +157,9 @@ namespace Microsoft.Coyote.Testing.Interleaving
         /// <param name="current">The currently scheduled operation.</param>
         /// <param name="maxValue">The max value.</param>
         /// <param name="next">The next integer choice.</param>
+        /// <param name="isZeroTest">Whether all nonzero choices have the same observable outcome.</param>
         /// <returns>True if there is a next choice, else false.</returns>
-        internal bool GetNextInteger(ControlledOperation current, int maxValue, out int next)
+        internal bool GetNextInteger(ControlledOperation current, int maxValue, out int next, bool isZeroTest = false)
         {
             try
             {
@@ -178,7 +179,11 @@ namespace Microsoft.Coyote.Testing.Interleaving
                 }
                 else
                 {
-                    result = this.NextInteger(current, maxValue, out next);
+                    // Small choices keep their historical seeded schedules. For wide zero tests,
+                    // strategies that enumerate each integer can combine equivalent outcomes.
+                    result = isZeroTest && maxValue > 1024 ?
+                        this.NextIntegerForZeroTest(current, maxValue, out next) :
+                        this.NextInteger(current, maxValue, out next);
                 }
 
                 this.StepCount++;
@@ -200,6 +205,10 @@ namespace Microsoft.Coyote.Testing.Interleaving
         /// <param name="next">The next integer choice.</param>
         /// <returns>True if there is a next choice, else false.</returns>
         internal abstract bool NextInteger(ControlledOperation current, int maxValue, out int next);
+
+        /// <summary>Chooses an integer whose caller observes only whether it equals zero.</summary>
+        internal virtual bool NextIntegerForZeroTest(ControlledOperation current, int maxValue, out int next) =>
+            this.NextInteger(current, maxValue, out next);
 
         /// <summary>
         /// Returns the first operation in the specified list with the given id, or null if there

@@ -410,6 +410,13 @@ toc:
           link: ref/Microsoft.Coyote.Runtime/Operation/TryReset
         - name: RegisterCallSite
           link: ref/Microsoft.Coyote.Runtime/Operation/RegisterCallSite
+      - name: RuntimeLifecycleExtensions
+        link: ref/Microsoft.Coyote.Runtime/RuntimeLifecycleExtensions
+        subfolderitems:
+        - name: DisposeAfterIteration
+          link: ref/Microsoft.Coyote.Runtime/RuntimeLifecycleExtensions/DisposeAfterIteration
+        - name: StopIteration
+          link: ref/Microsoft.Coyote.Runtime/RuntimeLifecycleExtensions/StopIteration
       - name: RuntimeProvider
         link: ref/Microsoft.Coyote.Runtime/RuntimeProvider
         subfolderitems:

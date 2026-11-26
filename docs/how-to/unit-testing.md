@@ -243,6 +243,50 @@ following DGML diagram showing you what happened during this test:
 
 ![unittest](../assets/images/unittest.svg)
 
+## Cleanup and early termination
+
+The testing engine releases each iteration's runtime after collecting its report. Most tests can
+let the engine handle cleanup. Code shared with a standalone runtime can call
+`DisposeAfterIteration()` in a `finally` block. During testing, the engine can observe a pending
+exception even if cleanup resumes after an await. With a standalone runtime, the call invokes
+its ordinary `Dispose()` method.
+
+```csharp
+using Microsoft.Coyote.Runtime;
+
+static async Task RunAsync(ICoyoteRuntime runtime)
+{
+    try
+    {
+        await RunScenarioAsync();
+    }
+    finally
+    {
+        await FlushAsync();
+        runtime.DisposeAfterIteration();
+    }
+}
+```
+
+To end the current iteration deliberately, call `StopIteration()`. For example, a test can catch a
+condition that makes the rest of a scenario inapplicable. On a controlled operation, this call
+interrupts the caller. The engine keeps the iteration report and can explore the next iteration.
+
+```csharp
+try
+{
+    await RunScenarioAsync();
+}
+catch (OperationCanceledException) when (scenarioToken.IsCancellationRequested)
+{
+    runtime.StopIteration();
+}
+```
+
+Both extension methods apply to `ICoyoteRuntime` and `IActorRuntime`. Existing callers can keep
+using `Dispose()` and `Stop()`. Use the explicit methods when a catch or an asynchronous finally
+needs one of the behaviors above. [Runtime lifecycle API reference](../ref/Microsoft.Coyote.Runtime/RuntimeLifecycleExtensions.md)
+
 See the following API documentation for more information:
 
 - [TestingEngine](../ref/Microsoft.Coyote.SystematicTesting/TestingEngine.md)

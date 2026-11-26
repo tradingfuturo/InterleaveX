@@ -187,6 +187,24 @@ namespace Microsoft.Coyote.Testing.Interleaving
         }
 
         /// <inheritdoc/>
+        internal override bool NextIntegerForZeroTest(ControlledOperation current, int maxValue, out int next)
+        {
+            int state = this.CaptureExecutionStep(current);
+            this.InitializeIntegerChoiceQValues(state, 2);
+            var choices = this.OperationQTable[state];
+            double zero = choices[this.MinIntegerChoiceOpValue];
+            // Combine the weights of all equivalent nonzero actions. Subtracting the larger
+            // log-weight keeps at least one weight at one, even after many learning epochs.
+            double nonzero = choices[this.MinIntegerChoiceOpValue - 1] + Math.Log(maxValue - 1);
+            double largest = Math.Max(zero, nonzero);
+            double zeroWeight = Math.Exp(zero - largest);
+            double totalWeight = zeroWeight + Math.Exp(nonzero - largest);
+            next = this.RandomValueGenerator.NextDouble() * totalWeight < zeroWeight ? 0 : 1;
+            this.LastOperation = this.MinIntegerChoiceOpValue - (ulong)next;
+            return true;
+        }
+
+        /// <inheritdoc/>
         internal override bool NextInteger(ControlledOperation current, int maxValue, out int next)
         {
             int state = this.CaptureExecutionStep(current);

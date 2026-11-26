@@ -316,6 +316,10 @@ nav:
         - OnCompleted: ref/Microsoft.Coyote.Runtime/Operation/OnCompleted.md
         - TryReset: ref/Microsoft.Coyote.Runtime/Operation/TryReset.md
         - RegisterCallSite: ref/Microsoft.Coyote.Runtime/Operation/RegisterCallSite.md
+      - RuntimeLifecycleExtensions:
+        - Overview: ref/Microsoft.Coyote.Runtime/RuntimeLifecycleExtensions.md
+        - DisposeAfterIteration: ref/Microsoft.Coyote.Runtime/RuntimeLifecycleExtensions/DisposeAfterIteration.md
+        - StopIteration: ref/Microsoft.Coyote.Runtime/RuntimeLifecycleExtensions/StopIteration.md
       - RuntimeProvider:
         - Overview: ref/Microsoft.Coyote.Runtime/RuntimeProvider.md
         - Current: ref/Microsoft.Coyote.Runtime/RuntimeProvider/Current.md

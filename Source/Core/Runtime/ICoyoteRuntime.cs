@@ -10,6 +10,10 @@ namespace Microsoft.Coyote.Runtime
     /// <summary>
     /// Interface that exposes base runtime methods for Coyote.
     /// </summary>
+    /// <remarks>
+    /// During systematic testing, <see cref="RuntimeLifecycleExtensions.DisposeAfterIteration"/> leaves
+    /// cleanup to the engine, and <see cref="RuntimeLifecycleExtensions.StopIteration"/> ends the current iteration.
+    /// </remarks>
     public interface ICoyoteRuntime : IDisposable
     {
         /// <summary>
